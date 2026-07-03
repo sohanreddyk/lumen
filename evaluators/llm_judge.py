@@ -4,21 +4,13 @@ LLM-as-Judge evaluator.
 Sends the input prompt, expected output, actual output, and rubric to
 a configured LLM endpoint. The LLM returns a structured JSON score.
 
-The judge prompt is carefully designed to return ONLY valid JSON:
-{
-  "score": 0.85,
-  "reasoning": "The answer correctly identifies Paris as the capital..."
-}
-
-Design decisions:
-- Uses the same OpenAI-compatible endpoint as the eval run itself
-- Temperature=0 for deterministic scoring
-- Falls back to score=0.0 if JSON parsing fails
-- Rubric is optional; defaults to "Does the actual output correctly answer the prompt?"
+Handles truncated JSON from small models by extracting score/reasoning
+with a regex fallback when full JSON parsing fails.
 """
 
 import json
 import logging
+import re
 
 import httpx
 
@@ -26,35 +18,39 @@ from evaluators.base import BaseEvaluator, Score
 
 logger = logging.getLogger("lumen.evaluator.llm_judge")
 
-JUDGE_SYSTEM_PROMPT = """You are an expert evaluator for AI systems. 
-Your job is to score an AI response against an expected answer and rubric.
+JUDGE_SYSTEM_PROMPT = """You are an evaluator. Score the AI response.
+Respond with ONLY this JSON (nothing else, no extra text):
+{"score": 0.9, "reasoning": "one sentence"}
 
-You MUST respond with ONLY valid JSON in this exact format — no other text:
-{
-  "score": <float between 0.0 and 1.0>,
-  "reasoning": "<one sentence explanation>"
-}
+Score 0.0-1.0. 1.0=perfect, 0.0=wrong."""
 
-Scoring guide:
-- 1.0 = Perfect answer, fully correct and complete
-- 0.8 = Mostly correct with minor issues
-- 0.6 = Partially correct, key information present but incomplete
-- 0.4 = Some relevant content but significant errors or omissions  
-- 0.2 = Mostly incorrect but shows minimal understanding
-- 0.0 = Completely wrong or irrelevant
-"""
+JUDGE_USER_TEMPLATE = """Question: {input_prompt}
+Expected: {expected_output}
+Actual: {actual_output}
+Rubric: {rubric}
 
-JUDGE_USER_TEMPLATE = """Evaluate this AI response:
+JSON score:"""
 
-QUESTION: {input_prompt}
 
-EXPECTED ANSWER: {expected_output}
+def _extract_score_from_text(content: str) -> tuple[float, str]:
+    """
+    Fallback parser — extracts score and reasoning even from truncated JSON.
+    Handles: missing closing brace, trailing text, markdown fences.
+    """
+    # Strip markdown fences
+    content = re.sub(r'```[a-z]*\n?', '', content).strip()
 
-ACTUAL RESPONSE: {actual_output}
+    # Try to extract score with regex
+    score_match = re.search(r'"score"\s*:\s*([0-9.]+)', content)
+    reasoning_match = re.search(r'"reasoning"\s*:\s*"([^"]*)', content)
 
-RUBRIC: {rubric}
+    if score_match:
+        score = float(score_match.group(1))
+        score = max(0.0, min(1.0, score))
+        reasoning = reasoning_match.group(1) if reasoning_match else "Score extracted from partial response"
+        return score, reasoning
 
-Respond with ONLY the JSON score object."""
+    raise ValueError(f"Could not extract score from: {content[:100]}")
 
 
 class LLMJudgeEvaluator(BaseEvaluator):
@@ -70,16 +66,12 @@ class LLMJudgeEvaluator(BaseEvaluator):
         threshold = config.get("pass_threshold", 0.7)
         endpoint_url = config.get("endpoint_url", "http://localhost:11434")
         judge_model = config.get("judge_model", "llama3.2:1b")
-        rubric = config.get("rubric") or "Does the actual output correctly and completely answer the question?"
+        rubric = config.get("rubric") or "Does the actual output correctly answer the question?"
         timeout = config.get("judge_timeout", 60)
 
         if not actual_output or not actual_output.strip():
-            return Score(
-                value=0.0,
-                passed=False,
-                reason="Actual output is empty",
-                evaluator=self.name,
-            )
+            return Score(value=0.0, passed=False,
+                        reason="Actual output is empty", evaluator=self.name)
 
         user_message = JUDGE_USER_TEMPLATE.format(
             input_prompt=input_prompt,
@@ -112,19 +104,20 @@ class LLMJudgeEvaluator(BaseEvaluator):
                 .strip()
             )
 
-            # Parse JSON — strip markdown fences if present
-            content = content.strip()
-            if content.startswith("```"):
-                lines = content.split("\n")
-                content = "\n".join(
-                    l for l in lines
-                    if not l.startswith("```")
-                ).strip()
-
-            result = json.loads(content)
-            score_value = float(result.get("score", 0.0))
-            score_value = max(0.0, min(1.0, score_value))
-            reasoning = result.get("reasoning", "No reasoning provided")
+            # Try full JSON parse first
+            try:
+                # Strip markdown fences
+                clean = re.sub(r'```[a-z]*\n?', '', content).strip()
+                # Fix truncated JSON — add closing brace if missing
+                if clean.count('{') > clean.count('}'):
+                    clean += '}'
+                result = json.loads(clean)
+                score_value = max(0.0, min(1.0, float(result.get("score", 0.0))))
+                reasoning = result.get("reasoning", "No reasoning")
+            except (json.JSONDecodeError, ValueError):
+                # Fallback: regex extraction
+                logger.warning(f"Full JSON parse failed, using regex fallback")
+                score_value, reasoning = _extract_score_from_text(content)
 
             return Score(
                 value=score_value,
@@ -133,19 +126,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                 evaluator=self.name,
             )
 
-        except json.JSONDecodeError as e:
-            logger.warning(f"LLM judge returned invalid JSON: {e}. Content: {content[:200]}")
-            return Score(
-                value=0.0,
-                passed=False,
-                reason=f"Judge returned invalid JSON: {str(e)[:100]}",
-                evaluator=self.name,
-            )
         except Exception as e:
             logger.error(f"LLM judge failed: {e}")
-            return Score(
-                value=0.0,
-                passed=False,
-                reason=f"Judge error: {str(e)[:100]}",
-                evaluator=self.name,
-            )
+            return Score(value=0.0, passed=False,
+                        reason=f"Judge error: {str(e)[:100]}", evaluator=self.name)
