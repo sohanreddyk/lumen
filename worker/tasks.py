@@ -1,18 +1,3 @@
-"""
-execute_eval_run — the core eval pipeline task.
-
-Flow:
-  1. Fetch run + test cases from Postgres
-  2. Set run status = running
-  3. For each test case:
-     a. POST to LLM endpoint (OpenAI-compatible /v1/chat/completions)
-     b. Extract response text
-     c. Run configured evaluator
-     d. Write Result row
-  4. Compute aggregate stats (avg_score, pass_rate)
-  5. Set run status = completed (or failed on unrecoverable error)
-"""
-
 import logging
 import time
 import uuid
@@ -24,9 +9,18 @@ from sqlmodel import Session
 
 from api.database import engine
 from api.models.result import Result
-from api.models.run import Run
 from api.services import run_service, test_case_service
 from evaluators import get_evaluator
+from metrics.prometheus import (
+    eval_runs_total,
+    eval_run_duration_seconds,
+    eval_cases_total,
+    eval_case_score,
+    llm_call_duration_seconds,
+    llm_call_errors_total,
+    llm_tokens_total,
+    worker_active_runs,
+)
 
 logger = logging.getLogger("lumen.worker")
 
@@ -39,14 +33,16 @@ logger = logging.getLogger("lumen.worker")
 )
 def execute_eval_run(self, run_id: str) -> dict:
     logger.info(f"Starting eval run {run_id}")
+    worker_active_runs.inc()
+    run_start = time.time()
 
     with Session(engine) as session:
         run = run_service.get_run(session, uuid.UUID(run_id))
         if not run:
+            worker_active_runs.dec()
             logger.error(f"Run {run_id} not found")
             return {"status": "error", "reason": "run not found"}
 
-        # Mark as running
         run.status = "running"
         run.started_at = datetime.now(timezone.utc)
         session.add(run)
@@ -63,6 +59,8 @@ def execute_eval_run(self, run_id: str) -> dict:
             run.completed_at = datetime.now(timezone.utc)
             session.add(run)
             session.commit()
+            eval_runs_total.labels(status="failed").inc()
+            worker_active_runs.dec()
             return {"status": "failed", "reason": "no test cases"}
 
         scores = []
@@ -72,6 +70,7 @@ def execute_eval_run(self, run_id: str) -> dict:
             actual_output, latency_ms, input_tokens, output_tokens = _call_llm(
                 endpoint_url=run.endpoint_url,
                 model_name=run.model_name,
+                provider=run.provider,
                 prompt=tc.input_prompt,
             )
 
@@ -101,14 +100,21 @@ def execute_eval_run(self, run_id: str) -> dict:
             if score.passed:
                 passed_count += 1
 
+            # Emit per-case metrics
+            eval_cases_total.labels(
+                evaluator=evaluator_name,
+                passed=str(score.passed).lower(),
+            ).inc()
+            eval_case_score.labels(evaluator=evaluator_name).observe(score.value)
+
             logger.info(
                 f"  [{score.evaluator}] TC {tc.id} → "
-                f"score={score.value:.2f} passed={score.passed} | {score.reason}"
+                f"score={score.value:.2f} passed={score.passed}"
             )
 
-        # Aggregate
         avg_score = sum(scores) / len(scores) if scores else 0.0
         pass_rate = passed_count / len(scores) if scores else 0.0
+        run_duration = time.time() - run_start
 
         run.status = "completed"
         run.completed_at = datetime.now(timezone.utc)
@@ -119,10 +125,14 @@ def execute_eval_run(self, run_id: str) -> dict:
         session.add(run)
         session.commit()
 
+        # Emit run-level metrics
+        eval_runs_total.labels(status="completed").inc()
+        eval_run_duration_seconds.observe(run_duration)
+        worker_active_runs.dec()
+
         logger.info(
-            f"Run {run_id} completed: "
-            f"avg_score={avg_score:.3f} pass_rate={pass_rate:.2%} "
-            f"({passed_count}/{len(scores)} passed)"
+            f"Run {run_id} completed in {run_duration:.1f}s: "
+            f"avg_score={avg_score:.3f} pass_rate={pass_rate:.2%}"
         )
 
         return {
@@ -138,14 +148,10 @@ def execute_eval_run(self, run_id: str) -> dict:
 def _call_llm(
     endpoint_url: str,
     model_name: str,
+    provider: str,
     prompt: str,
     timeout: int = 60,
 ) -> tuple[str, int, int, int]:
-    """
-    Call an OpenAI-compatible /v1/chat/completions endpoint.
-    Returns (actual_output, latency_ms, input_tokens, output_tokens).
-    On error, returns an error string with 0 tokens.
-    """
     payload = {
         "model": model_name,
         "messages": [{"role": "user", "content": prompt}],
@@ -154,27 +160,33 @@ def _call_llm(
     start = time.time()
     try:
         with httpx.Client(timeout=timeout) as client:
-            resp = client.post(
-                f"{endpoint_url}/v1/chat/completions",
-                json=payload,
-            )
+            resp = client.post(f"{endpoint_url}/v1/chat/completions", json=payload)
             resp.raise_for_status()
             data = resp.json()
 
-        latency_ms = int((time.time() - start) * 1000)
+        latency_s = time.time() - start
+        latency_ms = int(latency_s * 1000)
+
         content = (
             data.get("choices", [{}])[0]
             .get("message", {})
             .get("content", "")
         )
         usage = data.get("usage", {})
-        return (
-            content,
-            latency_ms,
-            usage.get("prompt_tokens", 0),
-            usage.get("completion_tokens", 0),
-        )
+        input_tok = usage.get("prompt_tokens", 0)
+        output_tok = usage.get("completion_tokens", 0)
+
+        # Emit LLM metrics
+        llm_call_duration_seconds.labels(
+            model=model_name, provider=provider
+        ).observe(latency_s)
+        llm_tokens_total.labels(model=model_name, type="input").inc(input_tok)
+        llm_tokens_total.labels(model=model_name, type="output").inc(output_tok)
+
+        return content, latency_ms, input_tok, output_tok
+
     except Exception as e:
         latency_ms = int((time.time() - start) * 1000)
+        llm_call_errors_total.labels(model=model_name).inc()
         logger.error(f"LLM call failed: {e}")
         return f"[LLM ERROR: {e}]", latency_ms, 0, 0
