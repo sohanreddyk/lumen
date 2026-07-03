@@ -3,9 +3,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-import api.models  # noqa: F401 — registers all SQLModel tables
+import api.models  # noqa: F401
 from api.database import create_db_and_tables
-from api.routers import suites, test_cases, runs
+from api.routers import suites, test_cases, runs, results
 
 logging.basicConfig(
     level=logging.INFO,
@@ -33,6 +33,7 @@ app = FastAPI(
 app.include_router(suites.router)
 app.include_router(test_cases.router)
 app.include_router(runs.router)
+app.include_router(results.router)
 
 
 @app.get("/healthz", tags=["ops"])
