@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lumen-worker
+  namespace: lumen
+  labels:
+    app: lumen-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lumen-worker
+  template:
+    metadata:
+      labels:
+        app: lumen-worker
+    spec:
+      containers:
+        - name: lumen-worker
+          image: lumen:latest
+          imagePullPolicy: Never
+          command:
+            - celery
+            - -A
+            - worker.celery_app
+            - worker
+            - --loglevel=info
+            - --pool=solo
+          envFrom:
+            - configMapRef:
+                name: lumen-config
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 2Gi

@@ -1,4 +1,4 @@
-.PHONY: install run worker test lint clean
+.PHONY: install run worker test lint clean docker-build k8s-up k8s-down k8s-status
 
 install:
 	pip install -r requirements.txt
@@ -17,6 +17,23 @@ infra-down:
 
 infra-logs:
 	docker compose -f deploy/docker-compose.yml logs -f
+
+docker-build:
+	docker build -t lumen:latest .
+
+k8s-up:
+	kubectl apply -f deploy/k8s/namespace.yaml
+	kubectl apply -f deploy/k8s/configmap.yaml
+	kubectl apply -f deploy/k8s/postgres.yaml
+	kubectl apply -f deploy/k8s/redis.yaml
+	kubectl apply -f deploy/k8s/api.yaml
+	kubectl apply -f deploy/k8s/worker.yaml
+
+k8s-down:
+	kubectl delete namespace lumen
+
+k8s-status:
+	kubectl get all -n lumen
 
 test:
 	pytest tests/ -v

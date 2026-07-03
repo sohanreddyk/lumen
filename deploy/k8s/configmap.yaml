@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lumen-config
+  namespace: lumen
+data:
+  DATABASE_URL: "postgresql+psycopg://lumen:lumen@postgres:5432/lumen"
+  REDIS_URL: "redis://redis:6379/0"
+  API_HOST: "0.0.0.0"
+  API_PORT: "8000"
+  PYTORCH_ENABLE_MPS_FALLBACK: "1"
