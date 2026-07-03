@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lumen — AI Evaluation & Reliability Platform</title>
+  <meta name="description" content="Distributed AI evaluation platform that continuously scores LLM outputs, detects model regressions, and alerts when quality drops." />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #080b12;
+      --surface: #0f1320;
+      --surface2:#161b2e;
+      --border:  #1c2236;
+      --muted:   #445070;
+      --text:    #b8c4e0;
+      --bright:  #eef0f8;
+      --accent:  #7c3aed;
+      --accent2: #06b6d4;
+      --green:   #10b981;
+      --yellow:  #f59e0b;
+      --red:     #ef4444;
+    }
+
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.6;
+    }
+    a { color: var(--accent2); text-decoration: none; }
+
+    /* ── Nav ── */
+    nav {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(8,11,18,0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 2rem; height: 56px;
+    }
+    .nav-logo { font-weight: 800; font-size: 1.1rem; color: var(--bright); letter-spacing: -0.02em; }
+    .nav-logo span { color: var(--accent); }
+    .nav-links { display: flex; gap: 2rem; font-size: 0.875rem; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--bright); }
+    .nav-cta {
+      background: var(--accent); color: #fff; font-size: 0.8rem; font-weight: 600;
+      padding: 0.4rem 1rem; border-radius: 6px;
+    }
+    .nav-cta:hover { background: #6d28d9; }
+
+    /* ── Layout ── */
+    section { padding: 5rem 2rem; max-width: 1000px; margin: 0 auto; }
+
+    /* ── Hero ── */
+    .hero { text-align: center; padding: 7rem 2rem 5rem; }
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: rgba(124,58,237,0.12); border: 1px solid rgba(124,58,237,0.3);
+      color: #c4b5fd; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em;
+      padding: 0.3rem 0.8rem; border-radius: 99px; margin-bottom: 1.5rem;
+      text-transform: uppercase;
+    }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5vw, 3.5rem);
+      font-weight: 800; color: var(--bright);
+      letter-spacing: -0.03em; line-height: 1.15;
+      margin-bottom: 1.25rem;
+    }
+    .hero h1 span { color: var(--accent); }
+    .hero p {
+      font-size: 1.125rem; color: var(--muted);
+      max-width: 600px; margin: 0 auto 2.5rem;
+    }
+    .hero-actions { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
+    .btn-primary {
+      background: var(--accent); color: #fff; font-weight: 600;
+      padding: 0.75rem 1.75rem; border-radius: 8px; font-size: 0.9rem;
+    }
+    .btn-primary:hover { background: #6d28d9; }
+    .btn-secondary {
+      background: var(--surface); color: var(--bright); font-weight: 600;
+      border: 1px solid var(--border); padding: 0.75rem 1.75rem;
+      border-radius: 8px; font-size: 0.9rem;
+    }
+    .btn-secondary:hover { border-color: var(--muted); }
+
+    /* ── Code block ── */
+    .code-block {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 1.5rem; margin-top: 3rem;
+      text-align: left; overflow-x: auto; max-width: 680px;
+      margin-left: auto; margin-right: auto;
+    }
+    .code-block pre { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; line-height: 1.7; color: var(--text); }
+    .c-comment { color: var(--muted); }
+    .c-key { color: #c4b5fd; }
+    .c-val { color: var(--accent2); }
+    .c-str { color: var(--green); }
+
+    /* ── Stats strip ── */
+    .stats-strip {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1px; background: var(--border);
+      border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+      margin: 0 auto; max-width: 1000px;
+    }
+    .stat-cell { background: var(--surface); padding: 1.75rem 1.5rem; text-align: center; }
+    .stat-cell .num { font-size: 2rem; font-weight: 800; color: var(--bright); letter-spacing: -0.03em; }
+    .stat-cell .num span { color: var(--accent); }
+    .stat-cell .lbl { font-size: 0.75rem; color: var(--muted); margin-top: 0.25rem; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    /* ── Features ── */
+    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .feature-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 1.5rem; transition: border-color 0.15s;
+    }
+    .feature-card:hover { border-color: var(--accent); }
+    .feature-icon { font-size: 1.5rem; margin-bottom: 0.75rem; }
+    .feature-card h3 { font-size: 0.95rem; font-weight: 700; color: var(--bright); margin-bottom: 0.4rem; }
+    .feature-card p { font-size: 0.85rem; color: var(--muted); line-height: 1.6; }
+
+    /* ── Evaluator table ── */
+    .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    th { text-align: left; color: var(--muted); font-weight: 600; font-size: 0.75rem;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); }
+    td { padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); color: var(--text); }
+    tr:last-child td { border-bottom: none; }
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 99px;
+      font-size: 11px; font-weight: 600;
+    }
+    .tag-fast { background: rgba(16,185,129,0.15); color: var(--green); }
+    .tag-med  { background: rgba(245,158,11,0.15);  color: var(--yellow); }
+    .tag-slow { background: rgba(239,68,68,0.15);   color: var(--red); }
+
+    /* ── Architecture ── */
+    .arch-diagram {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 2rem; overflow-x: auto;
+    }
+    .arch-diagram pre { font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; line-height: 1.8; color: var(--text); }
+
+    /* ── Section headings ── */
+    .section-label { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 0.75rem; }
+    .section-title { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 800;
+      color: var(--bright); letter-spacing: -0.02em; margin-bottom: 0.75rem; }
+    .section-sub { color: var(--muted); font-size: 1rem; margin-bottom: 2.5rem; max-width: 560px; }
+
+    /* ── Chips ── */
+    .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.5rem; }
+    .chip {
+      background: rgba(124,58,237,0.1); border: 1px solid rgba(124,58,237,0.25);
+      color: #c4b5fd; font-size: 0.75rem; font-weight: 600;
+      padding: 0.3rem 0.75rem; border-radius: 99px;
+    }
+
+    /* ── Footer ── */
+    footer {
+      border-top: 1px solid var(--border);
+      text-align: center; padding: 2.5rem 2rem;
+      font-size: 0.8rem; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <span class="nav-logo">☀ <span>Lumen</span></span>
+  <div class="nav-links">
+    <a href="#features">Features</a>
+    <a href="#evaluators">Evaluators</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#quickstart">Quick start</a>
+  </div>
+  <a class="nav-cta" href="https://github.com/sohanreddyk/lumen" target="_blank">View on GitHub →</a>
+</nav>
+
+<!-- Hero -->
+<div class="hero">
+  <div class="hero-badge">🧪 Open source · Built in Python</div>
+  <h1>AI Evaluation &<br/><span>Reliability Platform</span></h1>
+  <p>Continuously score LLM outputs, detect model regressions using statistical testing, and alert when quality drops — before your users notice.</p>
+  <div class="hero-actions">
+    <a class="btn-primary" href="https://github.com/sohanreddyk/lumen" target="_blank">View on GitHub</a>
+    <a class="btn-secondary" href="#quickstart">Quick start</a>
+  </div>
+
+  <div class="code-block">
+    <pre><span class="c-comment"># Trigger an eval run</span>
+<span class="c-key">curl</span> -X POST localhost:8000/api/runs \
+  -d <span class="c-str">'{"suite_id":"...","model_name":"llama3.2:1b",
+     "evaluator":"embedding_similarity"}'</span>
+
+<span class="c-comment"># Results — semantic scores, not just pass/fail</span>
+<span class="c-val">score=0.91 passed=True</span>  | Cosine similarity: 0.912 ≥ 0.7
+<span class="c-val">score=0.85 passed=True</span>  | LLM judge: correct and complete</pre>
+  </div>
+</div>
+
+<!-- Stats -->
+<div style="padding: 0 2rem; max-width:1000px; margin: 0 auto;">
+  <div class="stats-strip">
+    <div class="stat-cell">
+      <div class="num">5</div>
+      <div class="lbl">Evaluator types</div>
+    </div>
+    <div class="stat-cell">
+      <div class="num">0<span>ms</span></div>
+      <div class="lbl">Mirror latency impact</div>
+    </div>
+    <div class="stat-cell">
+      <div class="num">Mann-<span>U</span></div>
+      <div class="lbl">Statistical regression test</div>
+    </div>
+    <div class="stat-cell">
+      <div class="num">14</div>
+      <div class="lbl">Build phases</div>
+    </div>
+    <div class="stat-cell">
+      <div class="num">1</div>
+      <div class="lbl">Command to deploy</div>
+    </div>
+  </div>
+</div>
+
+<!-- Features -->
+<section id="features">
+  <div class="section-label">Features</div>
+  <div class="section-title">Everything you need to ship reliable AI</div>
+  <p class="section-sub">Built phase by phase with production engineering discipline — async pipelines, statistical testing, real observability.</p>
+
+  <div class="features-grid">
+    <div class="feature-card">
+      <div class="feature-icon">🧪</div>
+      <h3>Eval suites + test cases</h3>
+      <p>Define named suites with prompts, expected outputs, rubrics, tags, and difficulty levels. Version your eval datasets like code.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">⚡</div>
+      <h3>Async eval pipeline</h3>
+      <p>Celery workers backed by Redis. Trigger a run via API, get results asynchronously. Workers are stateless — scale horizontally without coordination.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">📊</div>
+      <h3>5 evaluator types</h3>
+      <p>From instant exact match to semantic embedding similarity to LLM-as-judge. Each has a clear accuracy/latency tradeoff — pick the right one per suite.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">📉</div>
+      <h3>Regression detection</h3>
+      <p>Compare two runs on the same suite. Mean comparison for simple cases, Mann-Whitney U statistical test for rigorous regression detection.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">🔔</div>
+      <h3>In-app alerts</h3>
+      <p>Alerts fire automatically when pass rate drops below threshold or a statistically significant regression is detected between model versions.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">🔀</div>
+      <h3>Live traffic mirroring</h3>
+      <p>Transparent proxy that forwards requests to your real LLM and returns immediately, then writes results to the eval database asynchronously. Zero latency impact.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">📈</div>
+      <h3>Prometheus + Grafana</h3>
+      <p>API latency histograms, eval throughput counters, LLM call durations — all scraped at <code>/metrics</code> and queryable in Grafana.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">☸️</div>
+      <h3>Kubernetes ready</h3>
+      <p>2 API replicas with HPA (2→6), liveness/readiness probes, stateless worker deployment. Or spin up everything with one Docker Compose command.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">🖥️</div>
+      <h3>React dashboard</h3>
+      <p>Live-polling dashboard showing run history, score charts, regression comparison, and alerts — with a modal to trigger new eval runs.</p>
+    </div>
+  </div>
+</section>
+
+<!-- Evaluators -->
+<section id="evaluators">
+  <div class="section-label">Evaluators</div>
+  <div class="section-title">The right evaluator for every use case</div>
+  <p class="section-sub">Each evaluator implements the same interface — swap them per suite with no code changes.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Method</th>
+          <th>Speed</th>
+          <th>Best for</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>exact_match</code></td>
+          <td>Substring match</td>
+          <td><span class="tag tag-fast">instant</span></td>
+          <td>Factual Q&A, deterministic outputs</td>
+        </tr>
+        <tr>
+          <td><code>keyword</code></td>
+          <td>Keyword hit rate</td>
+          <td><span class="tag tag-fast">instant</span></td>
+          <td>Multi-concept answers</td>
+        </tr>
+        <tr>
+          <td><code>regex</code></td>
+          <td>Pattern match</td>
+          <td><span class="tag tag-fast">instant</span></td>
+          <td>Structured outputs, formats</td>
+        </tr>
+        <tr>
+          <td><code>embedding_similarity</code></td>
+          <td>Cosine sim (MiniLM 384-dim)</td>
+          <td><span class="tag tag-med">~2s</span></td>
+          <td>Paraphrased correct answers</td>
+        </tr>
+        <tr>
+          <td><code>llm_judge</code></td>
+          <td>LLM scores vs rubric (JSON)</td>
+          <td><span class="tag tag-slow">~5s</span></td>
+          <td>Open-ended, subjective quality</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Architecture -->
+<section id="architecture">
+  <div class="section-label">Architecture</div>
+  <div class="section-title">Async eval pipeline</div>
+  <p class="section-sub">Workers are stateless. Every piece of state lives in Postgres, read at task start. Scale workers horizontally without coordination.</p>
+
+  <div class="arch-diagram">
+    <pre>
+POST /api/runs  →  Postgres (Run, status=pending)  →  Redis queue
+                                                           │
+                                                    Celery worker
+                                                           │
+                                          ┌────────────────┴───────────────┐
+                                          │  for each test case:            │
+                                          │    call LLM endpoint            │
+                                          │    run evaluator                │
+                                          │    write Result to Postgres     │
+                                          └────────────────┬───────────────┘
+                                                           │
+                                          compute avg_score, pass_rate
+                                          run regression detection
+                                          fire alerts if threshold breached
+
+POST /api/mirror/{suite_id}
+  → forward to real LLM  (instant, zero latency)
+  → BackgroundTask: write Result asynchronously
+    </pre>
+  </div>
+
+  <div class="chips">
+    <span class="chip">Python 3.13</span>
+    <span class="chip">FastAPI</span>
+    <span class="chip">Celery</span>
+    <span class="chip">PostgreSQL</span>
+    <span class="chip">Redis</span>
+    <span class="chip">sentence-transformers</span>
+    <span class="chip">scipy</span>
+    <span class="chip">Prometheus</span>
+    <span class="chip">Grafana</span>
+    <span class="chip">React</span>
+    <span class="chip">Kubernetes</span>
+    <span class="chip">HPA</span>
+  </div>
+</section>
+
+<!-- Quick start -->
+<section id="quickstart">
+  <div class="section-label">Quick start</div>
+  <div class="section-title">Up in 3 commands</div>
+  <p class="section-sub">Requires Python 3.10+, Docker, and Ollama for local LLM inference.</p>
+
+  <div class="code-block" style="max-width:100%">
+    <pre><span class="c-comment"># 1. Install</span>
+<span class="c-key">python3</span> -m venv venv && source venv/bin/activate
+<span class="c-key">pip</span> install -r requirements.txt
+
+<span class="c-comment"># 2. Start infrastructure</span>
+<span class="c-key">docker</span> compose -f deploy/docker-compose.yml up -d postgres redis
+
+<span class="c-comment"># 3. Run API + worker</span>
+<span class="c-key">make</span> run       <span class="c-comment"># terminal 1</span>
+<span class="c-key">make</span> worker    <span class="c-comment"># terminal 2</span>
+
+<span class="c-comment"># Full stack (API + worker + Postgres + Redis + Prometheus + Grafana)</span>
+<span class="c-key">cd</span> deploy && docker compose up --build -d
+
+<span class="c-comment"># Kubernetes</span>
+<span class="c-key">make</span> docker-build k8s-up k8s-status</pre>
+  </div>
+</section>
+
+<footer>
+  <p>Built by <a href="https://github.com/sohanreddyk" target="_blank">Sohan Reddy</a> · <a href="https://github.com/sohanreddyk/lumen" target="_blank">GitHub</a> · MIT License</p>
+  <p style="margin-top:0.5rem;">MS Computer Science · Northeastern University · AI + Distributed Systems</p>
+</footer>
+
+</body>
+</html>
