@@ -5,7 +5,7 @@ from fastapi import FastAPI
 
 import api.models  # noqa: F401
 from api.database import create_db_and_tables
-from api.routers import suites, test_cases, runs, results
+from api.routers import suites, test_cases, runs, results, analysis
 
 logging.basicConfig(
     level=logging.INFO,
@@ -34,6 +34,7 @@ app.include_router(suites.router)
 app.include_router(test_cases.router)
 app.include_router(runs.router)
 app.include_router(results.router)
+app.include_router(analysis.router)
 
 
 @app.get("/healthz", tags=["ops"])
