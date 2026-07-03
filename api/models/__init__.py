@@ -1,6 +1,5 @@
-# Import all models here so SQLModel.metadata knows about them
-# and create_db_and_tables() / Alembic autogenerate picks them up.
 from api.models.suite import Suite
 from api.models.test_case import TestCase
+from api.models.run import Run
 
-__all__ = ["Suite", "TestCase"]
+__all__ = ["Suite", "TestCase", "Run"]
