@@ -7,7 +7,7 @@ from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 import api.models  # noqa: F401
 from api.database import create_db_and_tables
-from api.routers import suites, test_cases, runs, results, analysis, alerts
+from api.routers import suites, test_cases, runs, results, analysis, alerts, mirror
 from metrics.prometheus import api_requests_total, api_request_duration_seconds
 
 logging.basicConfig(
@@ -68,6 +68,7 @@ app.include_router(runs.router)
 app.include_router(results.router)
 app.include_router(analysis.router)
 app.include_router(alerts.router)
+app.include_router(mirror.router)
 
 
 @app.get("/healthz", tags=["ops"])
