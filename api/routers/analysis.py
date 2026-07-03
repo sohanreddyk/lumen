@@ -125,3 +125,77 @@ def regression_report(
         improved_cases=report.improved_cases,
         unchanged_cases=report.unchanged_cases,
     )
+
+
+class RunTrend(BaseModel):
+    run_id: str
+    model_name: str
+    created_at: str
+    status: str
+    avg_score: Optional[float]
+    pass_rate: Optional[float]
+    total_cases: Optional[int]
+    evaluator: Optional[str]
+
+
+class SuiteTrend(BaseModel):
+    suite_id: str
+    total_runs: int
+    latest_pass_rate: Optional[float]
+    best_pass_rate: Optional[float]
+    worst_pass_rate: Optional[float]
+    trend: str  # improving / degrading / stable / insufficient_data
+    runs: List[RunTrend]
+
+
+@router.get("/{suite_id}/trend", response_model=SuiteTrend)
+def suite_trend(
+    suite_id: uuid.UUID,
+    limit: int = Query(10, description="Number of recent runs to include"),
+    session: Session = Depends(get_session),
+):
+    """Quality trend across recent runs for a suite."""
+    suite = suite_service.get_suite(session, suite_id)
+    if not suite:
+        raise HTTPException(status_code=404, detail="Suite not found")
+
+    runs = run_service.list_runs(session, suite_id=suite_id)
+    completed = [r for r in runs if r.status == "completed"][:limit]
+
+    pass_rates = [r.pass_rate for r in completed if r.pass_rate is not None]
+
+    trend = "insufficient_data"
+    if len(pass_rates) >= 3:
+        # Simple linear trend: compare first half vs second half
+        mid = len(pass_rates) // 2
+        first_half_avg = sum(pass_rates[:mid]) / mid
+        second_half_avg = sum(pass_rates[mid:]) / (len(pass_rates) - mid)
+        delta = second_half_avg - first_half_avg
+        if delta > 0.05:
+            trend = "improving"
+        elif delta < -0.05:
+            trend = "degrading"
+        else:
+            trend = "stable"
+
+    return SuiteTrend(
+        suite_id=str(suite_id),
+        total_runs=len(completed),
+        latest_pass_rate=pass_rates[0] if pass_rates else None,
+        best_pass_rate=max(pass_rates) if pass_rates else None,
+        worst_pass_rate=min(pass_rates) if pass_rates else None,
+        trend=trend,
+        runs=[
+            RunTrend(
+                run_id=str(r.id),
+                model_name=r.model_name,
+                created_at=r.created_at.isoformat(),
+                status=r.status,
+                avg_score=r.avg_score,
+                pass_rate=r.pass_rate,
+                total_cases=r.total_cases,
+                evaluator=(r.config or {}).get("evaluator"),
+            )
+            for r in completed
+        ],
+    )

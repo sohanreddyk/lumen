@@ -214,7 +214,6 @@ def execute_eval_run(self, run_id: str) -> dict:
 
 def _get_previous_completed_run(session: Session, current_run: Run):
     """Get the most recent completed run for the same suite, excluding current."""
-    from sqlmodel import select
     runs = session.exec(
         select(Run)
         .where(Run.suite_id == current_run.suite_id)

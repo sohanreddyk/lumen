@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel
 
@@ -12,8 +12,8 @@ class RunCreate(BaseModel):
     provider: str = "ollama"
     endpoint_url: str = "http://localhost:11434"
     triggered_by: str = "manual"
-    evaluator: str = "exact_match"         # which evaluator to use
-    pass_threshold: float = 0.5            # score >= this → passed
+    evaluator: str = "exact_match"
+    pass_threshold: float = 0.5
     config: Optional[Dict[str, Any]] = None
 
 
@@ -34,20 +34,6 @@ class RunRead(BaseModel):
     pass_rate: Optional[float]
     started_at: Optional[datetime]
     completed_at: Optional[datetime]
-    created_at: datetime
-
-    model_config = {"from_attributes": True}
-
-
-class RunSummary(BaseModel):
-    run_id: uuid.UUID
-    suite_id: uuid.UUID
-    model_name: str
-    status: str
-    total_cases: Optional[int]
-    passed_cases: Optional[int]
-    avg_score: Optional[float]
-    pass_rate: Optional[float]
     created_at: datetime
 
     model_config = {"from_attributes": True}
