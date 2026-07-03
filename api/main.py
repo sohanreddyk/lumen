@@ -7,7 +7,7 @@ from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 import api.models  # noqa: F401
 from api.database import create_db_and_tables
-from api.routers import suites, test_cases, runs, results, analysis
+from api.routers import suites, test_cases, runs, results, analysis, alerts
 from metrics.prometheus import api_requests_total, api_request_duration_seconds
 
 logging.basicConfig(
@@ -40,7 +40,6 @@ async def metrics_middleware(request: Request, call_next):
     response = await call_next(request)
     duration = time.time() - start
 
-    # Normalize path to avoid high cardinality from UUIDs
     path = request.url.path
     for segment in path.split("/"):
         try:
@@ -68,6 +67,7 @@ app.include_router(test_cases.router)
 app.include_router(runs.router)
 app.include_router(results.router)
 app.include_router(analysis.router)
+app.include_router(alerts.router)
 
 
 @app.get("/healthz", tags=["ops"])

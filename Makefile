@@ -7,7 +7,7 @@ run:
 	uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
 
 worker:
-	celery -A worker.celery_app worker --loglevel=info
+	PYTORCH_ENABLE_MPS_FALLBACK=1 celery -A worker.celery_app worker --loglevel=info --pool=solo
 
 infra-up:
 	docker compose -f deploy/docker-compose.yml up -d
