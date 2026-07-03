@@ -1,31 +1,6 @@
-"""
-Live traffic mirroring endpoint.
-
-POST /api/mirror/{suite_id}
-
-Acts as a transparent proxy:
-1. Forwards the request to the configured LLM backend immediately
-2. Returns the real response to the client with no added latency
-3. Asynchronously extracts the prompt + response and stores a Result
-   in Postgres for the given suite — without blocking the response path
-
-This lets you point a real application at Lumen and continuously evaluate
-live traffic without any latency impact.
-
-Design:
-- Uses FastAPI's BackgroundTasks for the async eval write
-- The mirror endpoint is NOT a full eval run — it writes Results directly
-  without creating a Run row, since individual requests don't map to runs
-- A separate "mirror run" concept (Phase stretch) could aggregate these
-
-For now: each mirrored request creates a standalone Result row with
-run_id=None and evaluator="mirror" for easy querying.
-"""
-
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
@@ -50,17 +25,16 @@ async def mirror_request(
     """
     Transparent proxy with async eval mirroring.
 
-    The client sends the same payload they'd send to Ollama/OpenAI.
-    Lumen forwards it, returns the response, then mirrors into the eval pipeline.
+    Forwards the request to the real LLM backend and returns the response
+    immediately. Asynchronously writes the prompt + response to Postgres
+    for auditing and latency tracking — zero latency impact on the caller.
     """
     suite = suite_service.get_suite(session, suite_id)
     if not suite:
         raise HTTPException(status_code=404, detail="Suite not found")
 
-    # Read the request body
     body = await request.body()
 
-    # Parse to extract prompt and endpoint
     import json as json_mod
     try:
         payload = json_mod.loads(body)
@@ -70,7 +44,6 @@ async def mirror_request(
     endpoint_url = request.headers.get("X-Backend-URL", "http://localhost:11434")
     model_name = payload.get("model", "unknown")
 
-    # Forward to real backend and time it
     start = time.time()
     try:
         async with httpx.AsyncClient(timeout=60) as client:
@@ -86,7 +59,6 @@ async def mirror_request(
         logger.error(f"Mirror backend call failed: {e}")
         raise HTTPException(status_code=502, detail=f"Backend unavailable: {e}")
 
-    # Extract prompt and actual output for mirroring
     try:
         resp_data = json_mod.loads(response_body)
         actual_output = (
@@ -102,7 +74,6 @@ async def mirror_request(
         input_tokens = 0
         output_tokens = 0
 
-    # Extract prompt from messages
     messages = payload.get("messages", [])
     prompt = ""
     for msg in reversed(messages):
@@ -110,10 +81,8 @@ async def mirror_request(
             prompt = msg.get("content", "")
             break
 
-    # Queue async mirror write — does NOT block the response
     background_tasks.add_task(
         _write_mirror_result,
-        suite_id=suite_id,
         prompt=prompt,
         actual_output=actual_output,
         model_name=model_name,
@@ -122,7 +91,6 @@ async def mirror_request(
         output_tokens=output_tokens,
     )
 
-    # Return the real backend response immediately
     return Response(
         content=response_body,
         status_code=status_code,
@@ -132,7 +100,6 @@ async def mirror_request(
 
 
 def _write_mirror_result(
-    suite_id: uuid.UUID,
     prompt: str,
     actual_output: str,
     model_name: str,
@@ -140,33 +107,25 @@ def _write_mirror_result(
     input_tokens: int,
     output_tokens: int,
 ) -> None:
-    """
-    Writes a mirrored request result to the database.
-    Runs in a background task — no latency impact on the response path.
-    """
     from api.database import engine
     from sqlmodel import Session as DBSession
 
     try:
         with DBSession(engine) as session:
             result = Result(
-                # No run_id for mirrored results — they're standalone
-                run_id=uuid.uuid4(),   # placeholder UUID
-                test_case_id=uuid.uuid4(),  # placeholder UUID
+                run_id=None,        # mirrored results are standalone
+                test_case_id=None,
                 actual_output=actual_output,
-                score=0.0,             # unscored — mirror captures traffic only
+                score=0.0,
                 passed=False,
                 evaluator="mirror",
-                reason=f"Mirrored from live traffic. Model: {model_name}. Prompt: {prompt[:100]}",
+                reason=f"Mirrored traffic. Model: {model_name}. Prompt: {prompt[:100]}",
                 latency_ms=latency_ms,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
             )
             session.add(result)
             session.commit()
-            logger.info(
-                f"Mirror result stored for suite {suite_id}: "
-                f"latency={latency_ms}ms tokens={input_tokens}+{output_tokens}"
-            )
+            logger.info(f"Mirror result stored: {latency_ms}ms {input_tokens}+{output_tokens} tokens")
     except Exception as e:
         logger.error(f"Mirror write failed: {e}")

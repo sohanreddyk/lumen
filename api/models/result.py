@@ -17,8 +17,9 @@ class Result(SQLModel, table=True):
         primary_key=True,
         index=True,
     )
-    run_id: uuid.UUID = Field(foreign_key="runs.id", index=True)
-    test_case_id: uuid.UUID = Field(foreign_key="test_cases.id", index=True)
+    # Nullable — mirrored results have no run or test case
+    run_id: Optional[uuid.UUID] = Field(default=None, foreign_key="runs.id", index=True)
+    test_case_id: Optional[uuid.UUID] = Field(default=None, foreign_key="test_cases.id", index=True)
 
     actual_output: Optional[str] = Field(default=None)
     score: float = Field(default=0.0)

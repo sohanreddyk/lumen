@@ -1,13 +1,16 @@
 from sqlmodel import SQLModel, create_engine, Session
 from api.config import settings
 
-# psycopg3 requires the postgresql+psycopg:// driver prefix
-_db_url = settings.database_url.replace(
-    "postgresql://", "postgresql+psycopg://"
-)
+
+def _make_url(url: str) -> str:
+    """Ensure psycopg3 driver prefix is present."""
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return url
+
 
 engine = create_engine(
-    _db_url,
+    _make_url(settings.database_url),
     echo=False,
     pool_pre_ping=True,
 )
